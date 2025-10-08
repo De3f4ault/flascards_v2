@@ -1,0 +1,86 @@
+from flask_login import UserMixin
+from werkzeug.security import generate_password_hash, check_password_hash
+from app.extensions import db
+from app.models.base import BaseModel
+
+
+class User(UserMixin, BaseModel):
+    __tablename__ = 'users'
+
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    email = db.Column(db.String(120), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+
+    # AI Features
+    ai_enabled = db.Column(db.Boolean, default=True, nullable=False)
+    ai_provider = db.Column(db.String(20), default='gemini', nullable=True)
+
+    # Relationships
+    decks = db.relationship('Deck', backref='owner', lazy=True, cascade='all, delete-orphan')
+
+    def __repr__(self):
+        return f'<User {self.username}>'
+
+    def set_password(self, password):
+        """Hash and set password"""
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        """Check if password matches hash"""
+        return check_password_hash(self.password_hash, password)
+
+    def get_deck_count(self):
+        """Get total number of decks owned by user"""
+        return len(self.decks)
+
+    def get_total_cards(self):
+        """Get total number of cards across all decks"""
+        return sum(len(deck.flashcards) for deck in self.decks)
+
+    def has_ai_access(self):
+        """Check if user has access to AI features"""
+        return self.ai_enabled
+
+    # ==================== API SERIALIZATION (NEW) ====================
+    def to_dict(self, include_stats=False):
+        """
+        Convert user object to dictionary for API responses.
+
+        Args:
+            include_stats: If True, include deck/card counts
+
+        Returns:
+            dict: User data (excluding sensitive fields)
+        """
+        data = {
+            'id': self.id,
+            'username': self.username,
+            'email': self.email,
+            'is_active': self.is_active,
+            'ai_enabled': self.ai_enabled,
+            'ai_provider': self.ai_provider,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+        }
+
+        # Optionally include statistics
+        if include_stats:
+            data['stats'] = {
+                'total_decks': self.get_deck_count(),
+                'total_cards': self.get_total_cards()
+            }
+
+        return data
+
+    def to_dict_minimal(self):
+        """
+        Minimal user representation (for public contexts or nested objects).
+
+        Returns:
+            dict: Basic user info only
+        """
+        return {
+            'id': self.id,
+            'username': self.username
+        }

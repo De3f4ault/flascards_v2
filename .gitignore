@@ -1,0 +1,157 @@
+# ===================================
+# 🔹 GLOBAL SETTINGS
+# ===================================
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Logs and temporary files
+*.log
+*.pot
+*.pyc
+*.pyo
+*.pyd
+*.swp
+*.swo
+*.bak
+*.tmp
+*.orig
+*.DS_Store
+Thumbs.db
+
+# ===================================
+# 🔹 BACKEND (Flask)
+# ===================================
+backend/instance/
+backend/uploads/
+backend/.env
+backend/.venv/
+backend/venv/
+backend/env/
+backend/*.sqlite3
+backend/*.db
+backend/__pycache__/
+backend/migrations/versions/__pycache__/
+backend/.pytest_cache/
+backend/.coverage
+backend/htmlcov/
+backend/.mypy_cache/
+backend/.vscode/
+backend/.idea/
+
+# If using Flask-Migrate, keep migration versions optional
+# Comment this if you want migrations tracked
+backend/migrations/
+
+# ===================================
+# 🔹 FRONTEND (Next.js / React)
+# ===================================
+frontend/node_modules/
+frontend/.next/
+frontend/.turbo/
+frontend/.vercel/
+frontend/out/
+frontend/build/
+frontend/dist/
+frontend/.env.local
+frontend/.env.development
+frontend/.env.production
+frontend/npm-debug.log*
+frontend/yarn-debug.log*
+frontend/yarn-error.log*
+frontend/pnpm-debug.log*
+
+# ===================================
+# 🔹 ENVIRONMENT FILES
+# ===================================
+.env
+.env.*
+!.env.example   # keep example env if you use one
+
+# ===================================
+# 🔹 DOCKER
+# ===================================
+docker/*.log
+docker/tmp/
+**/docker-volume-data/
+**/.dockerignore
+
+# ===================================
+# 🔹 EDITORS / SYSTEM FILES
+# ===================================
+.vscode/
+.idea/
+*.code-workspace
+.project
+.settings/
+*.sublime-project
+*.sublime-workspace
+
+# ===================================
+# 🔹 PYTHON BUILD & TEST ARTIFACTS
+# ===================================
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# ===================================
+# 🔹 FRONTEND TOOLS
+# ===================================
+frontend/.eslintcache
+frontend/.stylelintcache
+frontend/.parcel-cache/
+frontend/coverage/
+
+# ===================================
+# 🔹 CACHE
+# ===================================
+__pycache__/
+*.cache/
+.cache/
+.pytest_cache/
+coverage.xml
+coverage/
+
+# ===================================
+# 🔹 DATABASE
+# ===================================
+*.db
+*.sqlite
+*.sqlite3
+*.sql
+*.db-journal
+
+# ===================================
+# 🔹 TEST OUTPUTS
+# ===================================
+test-reports/
+*.pytest_cache/
+*.tox/
+*.coverage
+nosetests.xml
+coverage.xml
+*.cover
+.hypothesis/
+
+# ===================================
+# 🔹 OTHER
+# ===================================
+*.pid
+*.seed
+*.pid.lock
+*.log
+*.bak
+
