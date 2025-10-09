@@ -1,215 +1,231 @@
+"""
+Flask Application Factory
+Creates and configures the Flask application with JWT authentication
+"""
+
 import os
 from flask import Flask, jsonify
-from flask_wtf.csrf import generate_csrf
+from flask_cors import CORS
 from app.config import config
-from app.extensions import db, migrate, login_manager, csrf, jwt, cors
-from app.routes import register_routes
-from app.utils.helpers import (
-    format_datetime, time_ago, truncate_text,
-    get_difficulty_badge_class, get_accuracy_badge_class,
-    pluralize, get_study_recommendation
-)
+from app.extensions import db, migrate, jwt, cors
 
 
 def create_app(config_name=None):
-    """Application factory pattern"""
+    """
+    Application factory pattern
+    Creates and configures the Flask application
+
+    Args:
+        config_name: Configuration name ('development', 'production', or 'testing')
+
+    Returns:
+        Configured Flask application instance
+    """
     if config_name is None:
         config_name = os.environ.get('FLASK_ENV', 'development')
 
     app = Flask(__name__)
     app.config.from_object(config[config_name])
 
-    # Add SQLite connection parameters to handle concurrency better
+    # SQLite connection parameters for better concurrency
     if app.config.get('SQLALCHEMY_DATABASE_URI', '').startswith('sqlite:///'):
         app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
             'connect_args': {
                 'check_same_thread': False,  # Allow multiple threads
-                'timeout': 30  # 30 second timeout instead of default 5
+                'timeout': 30  # 30 second timeout
             },
             'pool_pre_ping': True,    # Check connection before using
             'pool_recycle': 300,      # Recycle connections after 5 minutes
         }
 
-    # ==================== INITIALIZE EXTENSIONS ====================
+    # Initialize extensions
     db.init_app(app)
     migrate.init_app(app, db)
-
-    # Legacy authentication (Flask-Login for old views)
-    login_manager.init_app(app)
-
-    # CSRF protection (exempt API routes)
-    csrf.init_app(app)
-
-    # NEW: JWT authentication for API
     jwt.init_app(app)
 
-    # NEW: CORS for frontend communication
-    cors.init_app(app,
-                  origins=app.config['CORS_ORIGINS'],
-                  supports_credentials=app.config['CORS_SUPPORTS_CREDENTIALS'],
-                  allow_headers=app.config['CORS_ALLOW_HEADERS'],
-                  methods=app.config['CORS_METHODS'])
+    # Initialize CORS
+    CORS(app,
+         origins=app.config['CORS_ORIGINS'],
+         supports_credentials=True,
+         allow_headers=['Content-Type', 'Authorization'],
+         expose_headers=['Content-Type', 'Authorization'],
+         methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'])
 
-    # ==================== CSRF CONFIGURATION ====================
-    # Make csrf_token() function available in all templates
-    @app.context_processor
-    def inject_csrf_token():
-        return dict(csrf_token=generate_csrf)
+    # Register blueprints
+    register_blueprints(app)
 
-    # Exempt existing JSON endpoints from CSRF (legacy)
-    csrf.exempt('chat.send_message')
-    csrf.exempt('documents.delete')
+    # Register error handlers
+    register_error_handlers(app)
 
-    # NEW: Exempt all API routes from CSRF (they use JWT instead)
-    @app.before_request
-    def exempt_api_from_csrf():
-        from flask import request
-        if request.path.startswith('/api/'):
-            # Disable CSRF for API routes
-            csrf._exempt_views.add(request.endpoint)
+    # Register JWT handlers
+    register_jwt_handlers(app)
 
-    # ==================== REGISTER BLUEPRINTS ====================
-    # Register legacy view routes (for backward compatibility during migration)
-    register_routes(app)
+    # Create upload directories
+    create_upload_directories(app)
 
-    # NEW: Register API blueprints
-    register_api_routes(app)
-
-    # ==================== REGISTER HELPERS ====================
-    register_template_helpers(app)
-
-    # NEW: Register API error handlers
-    register_api_error_handlers(app)
-
-    # ==================== USER LOADER ====================
-    # User loader for Flask-Login (legacy views)
-    @login_manager.user_loader
-    def load_user(user_id):
-        from app.models import User
-        return User.query.get(int(user_id))
-
-    # ==================== DATABASE INITIALIZATION ====================
+    # Create database tables
     with app.app_context():
         db.create_all()
 
     return app
 
 
-def register_api_routes(app):
-    """Register API v1 blueprints"""
+def register_blueprints(app):
+    """Register Flask blueprints"""
     from app.api.v1 import api_v1_bp
 
-    # Register API v1 blueprint with prefix
-    app.register_blueprint(api_v1_bp, url_prefix=app.config['API_PREFIX'])
+    # Register API v1 blueprint
+    app.register_blueprint(api_v1_bp, url_prefix='/api/v1')
 
-    # Optional: API health check endpoint
+    # Health check endpoint
     @app.route('/api/health')
-    def api_health():
+    def health_check():
         return jsonify({
             'status': 'healthy',
-            'version': app.config['API_VERSION'],
-            'database': 'connected' if db.engine.url else 'not configured'
-        })
+            'version': '1.0.0',
+            'database': 'connected' if db.engine else 'disconnected'
+        }), 200
 
 
-def register_api_error_handlers(app):
-    """Register API-specific error handlers"""
+def register_error_handlers(app):
+    """Register global error handlers for JSON responses"""
 
     @app.errorhandler(400)
     def bad_request(error):
-        if should_return_json():
-            return jsonify({
-                'error': 'bad_request',
-                'message': str(error)
-            }), 400
-        # Fall back to HTML error page for legacy views
-        return error
+        return jsonify({
+            'success': False,
+            'error': 'bad_request',
+            'message': str(error) if str(error) != '400 Bad Request: The browser (or proxy) sent a request that this server could not understand.' else 'Invalid request data'
+        }), 400
 
     @app.errorhandler(401)
     def unauthorized(error):
-        if should_return_json():
-            return jsonify({
-                'error': 'unauthorized',
-                'message': 'Authentication required'
-            }), 401
-        return error
+        return jsonify({
+            'success': False,
+            'error': 'unauthorized',
+            'message': 'Authentication required'
+        }), 401
 
     @app.errorhandler(403)
     def forbidden(error):
-        if should_return_json():
-            return jsonify({
-                'error': 'forbidden',
-                'message': 'You do not have permission to access this resource'
-            }), 403
-        return error
+        return jsonify({
+            'success': False,
+            'error': 'forbidden',
+            'message': 'You do not have permission to access this resource'
+        }), 403
 
     @app.errorhandler(404)
     def not_found(error):
-        if should_return_json():
-            return jsonify({
-                'error': 'not_found',
-                'message': 'Resource not found'
-            }), 404
-        return error
+        return jsonify({
+            'success': False,
+            'error': 'not_found',
+            'message': 'The requested resource was not found'
+        }), 404
+
+    @app.errorhandler(405)
+    def method_not_allowed(error):
+        return jsonify({
+            'success': False,
+            'error': 'method_not_allowed',
+            'message': 'The method is not allowed for this endpoint'
+        }), 405
+
+    @app.errorhandler(422)
+    def unprocessable_entity(error):
+        return jsonify({
+            'success': False,
+            'error': 'validation_error',
+            'message': 'Request data validation failed'
+        }), 422
+
+    @app.errorhandler(429)
+    def rate_limit_exceeded(error):
+        return jsonify({
+            'success': False,
+            'error': 'rate_limit_exceeded',
+            'message': 'Too many requests. Please try again later.'
+        }), 429
 
     @app.errorhandler(500)
-    def internal_error(error):
-        db.session.rollback()
-        if should_return_json():
-            return jsonify({
-                'error': 'internal_server_error',
-                'message': 'An unexpected error occurred'
-            }), 500
-        return error
+    def internal_server_error(error):
+        app.logger.error(f'Internal Server Error: {str(error)}')
+        return jsonify({
+            'success': False,
+            'error': 'internal_server_error',
+            'message': 'An internal server error occurred'
+        }), 500
 
 
-def should_return_json():
-    """Check if the request expects JSON response"""
-    from flask import request
-    # Return JSON for API routes or if client accepts JSON
-    return (request.path.startswith('/api/') or
-            request.accept_mimetypes.best_match(['application/json', 'text/html']) == 'application/json')
+def register_jwt_handlers(app):
+    """Register JWT-specific error handlers"""
 
+    # JWT Identity Loaders - Convert between int and string
+    @jwt.user_identity_loader
+    def user_identity_lookup(user_id):
+        """
+        Convert user ID to string for JWT storage.
+        Called when create_access_token(identity=user.id) is executed.
+        """
+        return str(user_id)
 
-def register_template_helpers(app):
-    """Register template filters and global functions"""
-    # Template filters
-    @app.template_filter('datetime')
-    def datetime_filter(dt, format='%B %d, %Y at %I:%M %p'):
-        return format_datetime(dt, format)
+    @jwt.user_lookup_loader
+    def user_lookup_callback(_jwt_header, jwt_data):
+        """
+        Load user object from JWT identity.
+        Called by @jwt_required decorators to get the current user.
+        Converts string identity back to int for database lookup.
+        """
+        from app.models.user import User
+        identity = jwt_data["sub"]
+        return User.query.get(int(identity))
 
-    @app.template_filter('timeago')
-    def timeago_filter(dt):
-        return time_ago(dt)
+    # Error Handlers
+    @jwt.expired_token_loader
+    def expired_token_callback(jwt_header, jwt_payload):
+        return jsonify({
+            'success': False,
+            'error': 'token_expired',
+            'message': 'Your token has expired. Please log in again.'
+        }), 401
 
-    @app.template_filter('truncate')
-    def truncate_filter(text, length=50, suffix='...'):
-        return truncate_text(text, length, suffix)
+    @jwt.invalid_token_loader
+    def invalid_token_callback(error):
+        return jsonify({
+            'success': False,
+            'error': 'invalid_token',
+            'message': 'Invalid token. Please log in again.'
+        }), 401
 
-    @app.template_filter('pluralize')
-    def pluralize_filter(count, singular, plural=None):
-        return pluralize(count, singular, plural)
+    @jwt.unauthorized_loader
+    def missing_token_callback(error):
+        return jsonify({
+            'success': False,
+            'error': 'missing_token',
+            'message': 'Authentication token is missing'
+        }), 401
 
-    # Template globals
-    @app.template_global()
-    def difficulty_badge_class(difficulty):
-        return get_difficulty_badge_class(difficulty)
+    @jwt.revoked_token_loader
+    def revoked_token_callback(jwt_header, jwt_payload):
+        return jsonify({
+            'success': False,
+            'error': 'token_revoked',
+            'message': 'Your token has been revoked. Please log in again.'
+        }), 401
 
-    @app.template_global()
-    def accuracy_badge_class(accuracy):
-        return get_accuracy_badge_class(accuracy)
+    @jwt.needs_fresh_token_loader
+    def token_not_fresh_callback(jwt_header, jwt_payload):
+        return jsonify({
+            'success': False,
+            'error': 'fresh_token_required',
+            'message': 'A fresh token is required for this action'
+        }), 401
 
-    @app.template_global()
-    def study_recommendation(stats):
-        return get_study_recommendation(stats)
+def create_upload_directories(app):
+    """Create necessary upload directories if they don't exist"""
+    upload_dirs = [
+        app.config['UPLOAD_FOLDER'],
+        os.path.join(app.config['UPLOAD_FOLDER'], 'chat_images'),
+    ]
 
-    @app.template_global()
-    def difficulty_label(difficulty):
-        labels = {
-            1: 'Very Easy',
-            2: 'Easy',
-            3: 'Medium',
-            4: 'Hard',
-            5: 'Very Hard'
-        }
-        return labels.get(difficulty, 'Unknown')
+    for directory in upload_dirs:
+        os.makedirs(directory, exist_ok=True)

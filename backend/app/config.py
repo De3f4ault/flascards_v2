@@ -1,3 +1,8 @@
+"""
+Application Configuration
+Defines configuration classes for different environments
+"""
+
 import os
 from datetime import timedelta
 from dotenv import load_dotenv
@@ -10,55 +15,33 @@ load_dotenv(os.path.join(project_root, '.env'))
 
 
 class Config:
-    # ==================== CORE SETTINGS ====================
+    """Base configuration class"""
+
+    # Flask Configuration
     SECRET_KEY = os.environ.get('SECRET_KEY') or 'dev-secret-key-change-in-production'
+
+    # Database Configuration
     SQLALCHEMY_DATABASE_URI = os.environ.get('DATABASE_URL') or \
         'sqlite:///' + os.path.join(basedir, 'flashcards.db')
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
-    # ==================== JWT AUTHENTICATION (NEW) ====================
-    # JWT Configuration for API authentication
+    # JWT Configuration
     JWT_SECRET_KEY = os.environ.get('JWT_SECRET_KEY') or SECRET_KEY
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=int(os.environ.get('JWT_ACCESS_TOKEN_HOURS', '1')))
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=int(os.environ.get('JWT_REFRESH_TOKEN_DAYS', '30')))
-
-    # JWT token location (header-based for API)
     JWT_TOKEN_LOCATION = ['headers']
     JWT_HEADER_NAME = 'Authorization'
     JWT_HEADER_TYPE = 'Bearer'
 
-    # JWT error handling
-    JWT_ERROR_MESSAGE_KEY = 'message'
-
-    # ==================== CORS SETTINGS (NEW) ====================
-    # CORS configuration for frontend communication
+    # CORS Configuration
     CORS_ORIGINS = os.environ.get('CORS_ORIGINS', 'http://localhost:3000').split(',')
     CORS_SUPPORTS_CREDENTIALS = True
-    CORS_ALLOW_HEADERS = ['Content-Type', 'Authorization']
-    CORS_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS']
 
-    # ==================== API SETTINGS (NEW) ====================
-    API_VERSION = 'v1'
-    API_PREFIX = f'/api/{API_VERSION}'
+    # Pagination
+    CARDS_PER_PAGE = int(os.environ.get('CARDS_PER_PAGE', '20'))
+    DECKS_PER_PAGE = int(os.environ.get('DECKS_PER_PAGE', '12'))
 
-    # API Rate Limiting
-    API_RATE_LIMIT = os.environ.get('API_RATE_LIMIT', '100 per hour')
-
-    # API Response Settings
-    JSON_SORT_KEYS = False
-    JSONIFY_PRETTYPRINT_REGULAR = False  # Set to True for development debugging
-
-    # ==================== LEGACY SETTINGS (Keep for now) ====================
-    # Flash message categories (will be replaced by API error responses)
-    FLASH_CATEGORIES = ['success', 'info', 'warning', 'error']
-
-    # ==================== PAGINATION ====================
-    CARDS_PER_PAGE = 20
-    DECKS_PER_PAGE = 12
-    DEFAULT_PAGE_SIZE = 20
-    MAX_PAGE_SIZE = 100
-
-    # ==================== AI CONFIGURATION ====================
+    # AI Configuration
     AI_ENABLED = os.environ.get('AI_ENABLED', 'true').lower() == 'true'
     AI_PROVIDER = os.environ.get('AI_PROVIDER', 'gemini')
     GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY')
@@ -75,60 +58,99 @@ class Config:
     AI_HINT_GENERATION_ENABLED = os.environ.get('AI_HINT_GENERATION_ENABLED', 'true').lower() == 'true'
     AI_TAG_SUGGESTIONS_ENABLED = os.environ.get('AI_TAG_SUGGESTIONS_ENABLED', 'false').lower() == 'true'
 
-    # ==================== DOCUMENT UPLOAD CONFIGURATION ====================
+    # Document Upload Configuration
     UPLOAD_FOLDER = os.path.join(project_root, 'uploads', 'documents')
     MAX_CONTENT_LENGTH = 50 * 1024 * 1024  # 50MB max file size
     ALLOWED_DOCUMENT_EXTENSIONS = {'pdf', 'txt', 'epub', 'docx'}
 
-    # Chat image uploads (NEW)
-    CHAT_IMAGE_FOLDER = os.path.join(project_root, 'uploads', 'chat_images')
-    ALLOWED_IMAGE_EXTENSIONS = {'jpg', 'jpeg', 'png', 'gif', 'webp'}
-    MAX_IMAGE_SIZE = 10 * 1024 * 1024  # 10MB
-
-    # ==================== GEMINI FILE API CONFIGURATION ====================
+    # Gemini File API Configuration
     GEMINI_FILE_API_ENABLED = os.environ.get('GEMINI_FILE_API_ENABLED', 'true').lower() == 'true'
-    GEMINI_FILE_CACHE_DURATION = 48  # hours - Gemini's cache limit
+    GEMINI_FILE_CACHE_DURATION = int(os.environ.get('GEMINI_FILE_CACHE_DURATION', '48'))  # hours
 
-
-class DevelopmentConfig(Config):
-    DEBUG = True
-    SQLALCHEMY_ECHO = True
-
-    # Development-specific settings
-    JSONIFY_PRETTYPRINT_REGULAR = True  # Pretty JSON in development
-
-    # More permissive CORS in development
-    CORS_ORIGINS = ['http://localhost:3000', 'http://127.0.0.1:3000']
-
-
-class ProductionConfig(Config):
-    DEBUG = False
-    SQLALCHEMY_ECHO = False
-
-    # Production security settings
-    SESSION_COOKIE_SECURE = True
+    # Session Configuration (for API rate limiting, not user sessions)
+    PERMANENT_SESSION_LIFETIME = timedelta(days=7)
+    SESSION_COOKIE_SECURE = False  # Set to True in production with HTTPS
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = 'Lax'
 
-    # Stricter CORS in production (set via environment variable)
-    CORS_ORIGINS = os.environ.get('CORS_ORIGINS', '').split(',')
+    # Rate Limiting (for future implementation)
+    RATELIMIT_ENABLED = os.environ.get('RATELIMIT_ENABLED', 'false').lower() == 'true'
+    RATELIMIT_STORAGE_URL = os.environ.get('RATELIMIT_STORAGE_URL', 'memory://')
 
-    # Production JWT settings - shorter expiration
-    JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=30)
+    # Logging Configuration
+    LOG_LEVEL = os.environ.get('LOG_LEVEL', 'INFO')
+    LOG_FILE = os.path.join(project_root, 'logs', 'app.log')
+
+
+class DevelopmentConfig(Config):
+    """Development environment configuration"""
+    DEBUG = True
+    TESTING = False
+    SQLALCHEMY_ECHO = True  # Log SQL queries
+
+    # More permissive CORS for development
+    CORS_ORIGINS = os.environ.get('CORS_ORIGINS', 'http://localhost:3000,http://localhost:3001').split(',')
+
+    # Longer token expiration for development convenience
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=24)
+
+
+class ProductionConfig(Config):
+    """Production environment configuration"""
+    DEBUG = False
+    TESTING = False
+    SQLALCHEMY_ECHO = False
+
+    # Stricter settings for production
+    SESSION_COOKIE_SECURE = True  # Require HTTPS
+    JWT_COOKIE_CSRF_PROTECT = True
+
+    # Must set these in production environment
+    if not os.environ.get('SECRET_KEY'):
+        raise ValueError("SECRET_KEY must be set in production!")
+    if not os.environ.get('JWT_SECRET_KEY'):
+        raise ValueError("JWT_SECRET_KEY must be set in production!")
+    if not os.environ.get('DATABASE_URL'):
+        raise ValueError("DATABASE_URL must be set in production!")
 
 
 class TestingConfig(Config):
+    """Testing environment configuration"""
     TESTING = True
+    DEBUG = True
+    SQLALCHEMY_ECHO = False
+
+    # Use in-memory database for tests
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
+
+    # Disable CSRF for testing
     WTF_CSRF_ENABLED = False
 
-    # Disable AI in tests
-    AI_ENABLED = False
+    # Fast token expiration for testing
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=15)
+    JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=1)
 
 
+# Configuration dictionary
 config = {
     'development': DevelopmentConfig,
     'production': ProductionConfig,
     'testing': TestingConfig,
     'default': DevelopmentConfig
 }
+
+
+def get_config(config_name=None):
+    """
+    Get configuration object by name
+
+    Args:
+        config_name: Configuration name ('development', 'production', 'testing')
+
+    Returns:
+        Configuration class
+    """
+    if config_name is None:
+        config_name = os.environ.get('FLASK_ENV', 'development')
+
+    return config.get(config_name, DevelopmentConfig)

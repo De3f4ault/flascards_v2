@@ -166,7 +166,7 @@ def submit_card_review(current_user, deck_id, card_id):
 @api_v1_bp.route('/study/<int:deck_id>/due', methods=['GET'])
 @jwt_required_with_user
 @handle_service_error
-def get_due_cards(current_user, deck_id):
+def get_study_due_cards(current_user, deck_id):  # ← RENAMED from get_due_cards
     """
     Get cards that are due for review.
 
@@ -194,7 +194,6 @@ def get_due_cards(current_user, deck_id):
             'count': len(due_cards)
         }
     )
-
 
 @api_v1_bp.route('/study/<int:deck_id>/statistics', methods=['GET'])
 @jwt_required_with_user

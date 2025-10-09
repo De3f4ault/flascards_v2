@@ -157,17 +157,20 @@ def handle_service_error(fn):
             from app.extensions import db
             db.session.rollback()
 
-            # Log the error (you can add proper logging here)
-            print(f"API Error: {str(e)}")
+            # TEMPORARY: Show full traceback for debugging
+            import traceback
+            print("=" * 80)
+            print("FULL ERROR TRACEBACK:")
+            print("=" * 80)
+            traceback.print_exc()
+            print("=" * 80)
 
             return jsonify({
                 'error': 'internal_server_error',
-                'message': 'An unexpected error occurred'
+                'message': f'Error: {str(e)}'  # Show error message in response
             }), 500
 
     return wrapper
-
-
 def success_response(data=None, message=None, status_code=200):
     """
     Create a standardized success response.
