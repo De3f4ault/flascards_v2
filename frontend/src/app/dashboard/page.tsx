@@ -48,24 +48,24 @@ export default function DashboardPage() {
 
   if (isLoadingAuth) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-muted-foreground">Loading...</div>
+      <div className="min-h-screen flex items-center justify-center bg-slate-900">
+        <div className="text-slate-400">Loading...</div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-background to-secondary/20">
-      <header className="border-b bg-background/60 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+    <div className="min-h-screen bg-slate-900">
+      <header className="border-b border-slate-700 bg-slate-800">
         <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-          <Link href="/" className="font-semibold">FlashFlow</Link>
+          <Link href="/" className="font-semibold text-white">FlashFlow</Link>
           <div className="flex items-center gap-4">
-            <span className="text-sm text-muted-foreground">
+            <span className="text-sm text-slate-400">
               {user ? `Hi, ${user.username}` : ""}
             </span>
             <button
               onClick={onLogout}
-              className="px-3 py-1.5 rounded-md border hover:bg-accent hover:text-accent-foreground text-sm"
+              className="px-3 py-1.5 rounded border border-slate-700 hover:bg-slate-700 text-sm text-white"
             >
               Logout
             </button>
@@ -75,10 +75,8 @@ export default function DashboardPage() {
 
       <main className="container mx-auto px-4 py-8 space-y-8">
         <section>
-          <h1 className="text-2xl font-bold">Dashboard</h1>
-          <p className="text-muted-foreground">
-            View your study stats and manage your decks.
-          </p>
+          <h1 className="text-2xl font-bold text-white">Dashboard</h1>
+          <p className="text-slate-400">View your study stats and manage your decks.</p>
         </section>
 
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -106,39 +104,38 @@ export default function DashboardPage() {
 
         <section className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-xl font-semibold">Your Decks</h2>
+            <h2 className="text-xl font-semibold text-white">Your Decks</h2>
             <Link
               href="#"
-              className="px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-sm hover:bg-primary/90"
+              className="px-3 py-1.5 rounded bg-blue-600 text-white text-sm hover:bg-blue-700"
               onClick={(e) => e.preventDefault()}
-              aria-disabled
             >
               New Deck (coming soon)
             </Link>
           </div>
 
           {decksQuery.isLoading ? (
-            <div className="text-muted-foreground">Loading decks…</div>
+            <div className="text-slate-400">Loading decks…</div>
           ) : decksQuery.data && decksQuery.data.length > 0 ? (
             <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {decksQuery.data.map((deck) => (
                 <li
                   key={deck.id}
-                  className="rounded-lg border p-4 bg-card text-card-foreground hover:shadow-sm transition-shadow"
+                  className="rounded border border-slate-700 p-4 bg-slate-800 hover:border-slate-600"
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <h3 className="font-medium">{deck.name}</h3>
-                    <span className="text-xs text-muted-foreground">
+                    <h3 className="font-medium text-white">{deck.name}</h3>
+                    <span className="text-xs text-slate-400">
                       {new Date(deck.created_at).toLocaleDateString()}
                     </span>
                   </div>
-                  <p className="text-sm text-muted-foreground line-clamp-2 mb-3">
+                  <p className="text-sm text-slate-400 line-clamp-2 mb-3">
                     {deck.description || "No description"}
                   </p>
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">{deck.card_count} cards</span>
+                    <span className="text-slate-400">{deck.card_count} cards</span>
                     <button
-                      className="px-2 py-1 rounded border text-xs hover:bg-accent hover:text-accent-foreground"
+                      className="px-2 py-1 rounded border border-slate-700 text-xs text-white hover:bg-slate-700"
                       disabled
                     >
                       Open (soon)
@@ -148,7 +145,7 @@ export default function DashboardPage() {
               ))}
             </ul>
           ) : (
-            <div className="rounded-md border p-6 text-center text-muted-foreground">
+            <div className="rounded border border-slate-700 p-6 text-center text-slate-400 bg-slate-800">
               You have no decks yet. Create one to get started.
             </div>
           )}
@@ -168,10 +165,10 @@ function StatCard({
   loading?: boolean;
 }) {
   return (
-    <div className="rounded-lg border p-4 bg-card text-card-foreground">
-      <div className="text-sm text-muted-foreground">{label}</div>
-      <div className="mt-2 text-2xl font-semibold">
-        {loading ? <span className="text-muted-foreground">…</span> : value}
+    <div className="rounded border border-slate-700 p-4 bg-slate-800">
+      <div className="text-sm text-slate-400">{label}</div>
+      <div className="mt-2 text-2xl font-semibold text-white">
+        {loading ? <span className="text-slate-500">…</span> : value}
       </div>
     </div>
   );

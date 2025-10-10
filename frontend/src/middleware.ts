@@ -1,60 +1,29 @@
-// middleware.ts - Next.js Route Protection Middleware
+// middleware.ts - Route Protection
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-
-// Define public routes that don't require authentication
-const PUBLIC_ROUTES = [
-  '/auth/login',
-  '/auth/register',
-  '/auth/forgot-password',
-  '/',
-];
-
-// Define auth routes that should redirect to dashboard if already logged in
-const AUTH_ROUTES = [
-  '/auth/login',
-  '/auth/register',
-  '/auth/forgot-password',
-];
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Get tokens from cookies or headers
-  const accessToken = request.cookies.get('access_token')?.value;
-  const refreshToken = request.cookies.get('refresh_token')?.value;
-
-  // Check if user is authenticated
-  const isAuthenticated = !!(accessToken && refreshToken);
-
-  // Check if the current route is public
-  const isPublicRoute = PUBLIC_ROUTES.some((route) => pathname === route || pathname.startsWith('/api'));
-
-  // Check if the current route is an auth route
-  const isAuthRoute = AUTH_ROUTES.some((route) => pathname.startsWith(route));
-
-  // If user is authenticated and trying to access auth routes, redirect to dashboard
-  if (isAuthenticated && isAuthRoute) {
-    return NextResponse.redirect(new URL('/dashboard', request.url));
+  // Get token from cookie or check localStorage (client-side only)
+  // For SSR, we'll handle auth check in layouts
+  
+  // Public routes that don't require authentication
+  const publicRoutes = ['/', '/auth/login', '/auth/register', '/auth/forgot-password'];
+  
+  // If accessing a public route, allow
+  if (publicRoutes.some(route => pathname === route)) {
+    return NextResponse.next();
   }
 
-  // If user is not authenticated and trying to access protected routes, redirect to login
-  if (!isAuthenticated && !isPublicRoute) {
-    // Store the attempted URL to redirect back after login
-    const loginUrl = new URL('/auth/login', request.url);
-    loginUrl.searchParams.set('redirect', pathname);
-    return NextResponse.redirect(loginUrl);
-  }
-
-  // Allow the request to proceed
+  // For dashboard routes, the layout will handle auth check
   return NextResponse.next();
 }
 
-// Configure which routes should be processed by this middleware
 export const config = {
   matcher: [
     /*
-     * Match all request paths except for the ones starting with:
+     * Match all request paths except:
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
