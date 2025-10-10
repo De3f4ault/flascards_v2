@@ -338,8 +338,8 @@ class ChatService:
             }
 
     @staticmethod
-    def get_session_messages(session_id, user_id, limit=None):
-        """Get all messages for a session"""
+    def get_session_messages(session_id, user_id, limit=None, offset=0):
+        """Get messages for a session with pagination"""
         try:
             session = ChatSession.query.get(session_id)
             if not session or session.user_id != user_id:
@@ -347,10 +347,14 @@ class ChatService:
 
             query = ChatMessage.query.filter_by(session_id=session_id).order_by(ChatMessage.timestamp)
 
+            if offset:
+                query = query.offset(offset)
+            
             if limit:
                 query = query.limit(limit)
 
-            return query.all()
+            messages = query.all()
+            return [msg.to_dict() for msg in messages]
 
         except Exception as e:
             print(f"Error getting session messages: {e}")
@@ -517,7 +521,7 @@ class ChatService:
             }
 
     @staticmethod
-    def detach_document(session_id, user_id):
+    def detach_document_from_session(session_id, user_id):
         """Remove document from a chat session"""
         try:
             session = ChatSession.query.get(session_id)
@@ -545,6 +549,14 @@ class ChatService:
             }
 
     @staticmethod
+    def get_session_stats(user_id):
+        """
+        Get chat statistics for a user
+        (Alias for get_user_stats for backward compatibility)
+        """
+        return ChatService.get_user_stats(user_id)
+
+    @staticmethod
     def get_user_stats(user_id):
         """Get chat statistics for a user"""
         try:
@@ -559,7 +571,7 @@ class ChatService:
             return {
                 'total_sessions': total_sessions,
                 'total_messages': total_messages,
-                'total_tokens': total_tokens,
+                'total_tokens_used': int(total_tokens),
                 'avg_messages_per_session': round(total_messages / total_sessions, 1) if total_sessions > 0 else 0
             }
 
@@ -568,6 +580,6 @@ class ChatService:
             return {
                 'total_sessions': 0,
                 'total_messages': 0,
-                'total_tokens': 0,
+                'total_tokens_used': 0,
                 'avg_messages_per_session': 0
             }

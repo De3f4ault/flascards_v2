@@ -1,14 +1,15 @@
 """
 Gemini AI Provider
 Handles all interactions with Google's Gemini AI
+Supports both old (google-generativeai) and new (google-genai) SDKs
 """
 
-import google.generativeai as genai
 from app.config import Config
 from app.services.ai_providers.base import BaseAIProvider
 from app.services.ai_prompts import get_prompt
 import json
 import re
+import os
 
 
 class GeminiProvider(BaseAIProvider):
@@ -16,23 +17,79 @@ class GeminiProvider(BaseAIProvider):
 
     def __init__(self):
         super().__init__()
-        if Config.GEMINI_API_KEY:
-            genai.configure(api_key=Config.GEMINI_API_KEY)
-            self.model = genai.GenerativeModel(
-                "gemini-2.0-flash-exp",
-                generation_config={
-                    "temperature": 0.7,
-                    "top_p": 0.95,
-                    "top_k": 40,
-                    "max_output_tokens": 8192,
-                }
-            )
-        else:
+        
+        if not Config.GEMINI_API_KEY:
             self.model = None
+            self.sdk_type = None
+            self.genai = None
+            self.client = None
+            return
+        
+        # Try new SDK first (google-genai)
+        try:
+            from google import genai as new_genai
+            self.client = new_genai.Client(api_key=Config.GEMINI_API_KEY)
+            self.model = 'gemini-2.0-flash-exp'
+            self.sdk_type = 'new'
+            self.genai = None
+            print("✓ Gemini Provider using NEW SDK (google-genai)")
+        except (ImportError, AttributeError):
+            # Fall back to old SDK (google-generativeai)
+            try:
+                import google.generativeai as old_genai
+                old_genai.configure(api_key=Config.GEMINI_API_KEY)
+                self.genai = old_genai
+                self.model = old_genai.GenerativeModel(
+                    "gemini-2.0-flash-exp",
+                    generation_config={
+                        "temperature": 0.7,
+                        "top_p": 0.95,
+                        "top_k": 40,
+                        "max_output_tokens": 8192,
+                    }
+                )
+                self.sdk_type = 'old'
+                self.client = None
+                print("✓ Gemini Provider using OLD SDK (google-generativeai)")
+            except ImportError:
+                self.model = None
+                self.sdk_type = None
+                self.genai = None
+                self.client = None
+                print("✗ No Gemini SDK available")
 
     def is_available(self) -> bool:
         """Check if Gemini is configured and available"""
         return Config.GEMINI_API_KEY is not None and self.model is not None
+
+    def _generate_content(self, prompt_parts, stream=False):
+        """Unified method to generate content with either SDK"""
+        if self.sdk_type == 'new':
+            # New SDK
+            if stream:
+                return self.client.models.generate_content_stream(
+                    model=self.model,
+                    contents=prompt_parts if isinstance(prompt_parts, list) else [prompt_parts]
+                )
+            else:
+                response = self.client.models.generate_content(
+                    model=self.model,
+                    contents=prompt_parts if isinstance(prompt_parts, list) else [prompt_parts]
+                )
+                return response
+        else:
+            # Old SDK
+            if stream:
+                return self.model.generate_content(prompt_parts, stream=True)
+            else:
+                return self.model.generate_content(prompt_parts)
+
+    def _get_response_text(self, response):
+        """Extract text from response regardless of SDK"""
+        if self.sdk_type == 'new':
+            return response.text if hasattr(response, 'text') else ''
+        else:
+            return response.text if hasattr(response, 'text') else ''
 
     def generate_flashcards(self, topic, count, difficulty, additional_context=None):
         """Generate flashcards using Gemini"""
@@ -47,12 +104,13 @@ class GeminiProvider(BaseAIProvider):
                 additional_context=additional_context or "No additional context provided",
             )
 
-            response = self.model.generate_content(prompt)
+            response = self._generate_content(prompt)
+            response_text = self._get_response_text(response)
 
-            if not response or not response.text:
+            if not response_text:
                 return []
 
-            cards = self._parse_flashcard_response(response.text)
+            cards = self._parse_flashcard_response(response_text)
             return cards
 
         except Exception as e:
@@ -71,12 +129,13 @@ class GeminiProvider(BaseAIProvider):
                 enhancement_type=enhancement_type,
             )
 
-            response = self.model.generate_content(prompt)
+            response = self._generate_content(prompt)
+            response_text = self._get_response_text(response)
 
-            if not response or not response.text:
+            if not response_text:
                 return None
 
-            result = self._parse_json_response(response.text)
+            result = self._parse_json_response(response_text)
             return result
 
         except Exception as e:
@@ -95,12 +154,13 @@ class GeminiProvider(BaseAIProvider):
                 previous_attempts=previous_attempts,
             )
 
-            response = self.model.generate_content(prompt)
+            response = self._generate_content(prompt)
+            response_text = self._get_response_text(response)
 
-            if not response or not response.text:
+            if not response_text:
                 return "Unable to generate hint"
 
-            return response.text.strip()
+            return response_text.strip()
 
         except Exception as e:
             print(f"Gemini generate_hint error: {e}")
@@ -116,12 +176,13 @@ class GeminiProvider(BaseAIProvider):
                 card_front=card_front, card_back=card_back, max_tags=max_tags
             )
 
-            response = self.model.generate_content(prompt)
+            response = self._generate_content(prompt)
+            response_text = self._get_response_text(response)
 
-            if not response or not response.text:
+            if not response_text:
                 return []
 
-            tags = self._parse_json_response(response.text)
+            tags = self._parse_json_response(response_text)
             return tags if isinstance(tags, list) else []
 
         except Exception as e:
@@ -135,15 +196,16 @@ class GeminiProvider(BaseAIProvider):
 
         for attempt in range(max_retries + 1):
             try:
-                response = self.model.generate_content(prompt)
+                response = self._generate_content(prompt)
+                response_text = self._get_response_text(response)
 
-                if not response or not response.text:
+                if not response_text:
                     if attempt < max_retries:
                         print(f"Empty response, retrying... (attempt {attempt + 1}/{max_retries})")
                         continue
                     return ""
 
-                response_text = response.text.strip()
+                response_text = response_text.strip()
 
                 if len(response_text) > 5000:
                     if self._has_basic_json_structure(response_text):
@@ -181,15 +243,19 @@ class GeminiProvider(BaseAIProvider):
         try:
             prompt_parts = []
 
-            if image_path:
-                import os
-                if os.path.exists(image_path):
-                    try:
-                        uploaded_file = genai.upload_file(image_path)
+            # Handle image upload
+            if image_path and os.path.exists(image_path):
+                try:
+                    if self.sdk_type == 'new':
+                        uploaded_file = self.client.files.upload(path=image_path)
                         prompt_parts.append(uploaded_file)
-                    except Exception as e:
-                        print(f"Error uploading image to Gemini: {e}")
+                    else:
+                        uploaded_file = self.genai.upload_file(image_path)
+                        prompt_parts.append(uploaded_file)
+                except Exception as e:
+                    print(f"Error uploading image: {e}")
 
+            # Build prompt
             if system_prompt:
                 full_prompt = f"{system_prompt}\n\nUser: {user_message}"
             else:
@@ -197,29 +263,38 @@ class GeminiProvider(BaseAIProvider):
 
             prompt_parts.append(full_prompt)
 
+            # Generate response
             if conversation_history:
-                chat = self.model.start_chat(history=conversation_history)
-                response = chat.send_message(prompt_parts)
+                # TODO: Implement conversation history for new SDK
+                if self.sdk_type == 'old':
+                    chat = self.model.start_chat(history=conversation_history)
+                    response = chat.send_message(prompt_parts)
+                else:
+                    response = self._generate_content(prompt_parts)
             else:
-                response = self.model.generate_content(prompt_parts)
+                response = self._generate_content(prompt_parts)
 
-            if not response or not response.text:
+            response_text = self._get_response_text(response)
+
+            if not response_text:
                 return {
                     'text': 'Unable to generate response',
                     'tokens_used': 0,
                     'model': 'gemini-2.0-flash-exp'
                 }
 
-            tokens_used = self.estimate_tokens(full_prompt + response.text)
+            tokens_used = self.estimate_tokens(full_prompt + response_text)
 
             return {
-                'text': response.text.strip(),
+                'text': response_text.strip(),
                 'tokens_used': tokens_used,
                 'model': 'gemini-2.0-flash-exp'
             }
 
         except Exception as e:
             print(f"Gemini chat error: {e}")
+            import traceback
+            traceback.print_exc()
             return {
                 'text': f'Error generating response: {str(e)}',
                 'tokens_used': 0,
@@ -238,36 +313,48 @@ class GeminiProvider(BaseAIProvider):
             }
 
         try:
-            file = genai.get_file(name=file_uri.split('/')[-1])
+            # Get file from Gemini
+            file_name = file_uri.split('/')[-1] if '/' in file_uri else file_uri
+            
+            if self.sdk_type == 'new':
+                file = self.client.files.get(name=file_name)
+            else:
+                file = self.genai.get_file(file_name)
 
+            # Build prompt
             if system_prompt:
                 full_prompt = f"{system_prompt}\n\nUser: {prompt}"
             else:
                 full_prompt = prompt
 
-            if conversation_history:
+            # Generate with file
+            if conversation_history and self.sdk_type == 'old':
                 chat = self.model.start_chat(history=conversation_history)
                 response = chat.send_message([file, full_prompt])
             else:
-                response = self.model.generate_content([file, full_prompt])
+                response = self._generate_content([file, full_prompt])
 
-            if not response or not response.text:
+            response_text = self._get_response_text(response)
+
+            if not response_text:
                 return {
                     'text': 'Unable to generate response',
                     'tokens_used': 0,
                     'model': 'gemini-2.0-flash-exp'
                 }
 
-            tokens_used = self.estimate_tokens(full_prompt + response.text)
+            tokens_used = self.estimate_tokens(full_prompt + response_text)
 
             return {
-                'text': response.text.strip(),
+                'text': response_text.strip(),
                 'tokens_used': tokens_used,
                 'model': 'gemini-2.0-flash-exp'
             }
 
         except Exception as e:
             print(f"Gemini file chat error: {e}")
+            import traceback
+            traceback.print_exc()
             return {
                 'text': f'Error accessing document or generating response: {str(e)}',
                 'tokens_used': 0,
@@ -277,7 +364,7 @@ class GeminiProvider(BaseAIProvider):
 
     def generate_chat_response_stream(self, user_message: str, conversation_history: list = None,
                                      system_prompt: str = None, image_path: str = None):
-        """Generate a streaming chat response with optional image support"""
+        """Generate a streaming chat response"""
         if not self.is_available():
             yield {
                 'text': 'AI service is not available',
@@ -291,14 +378,16 @@ class GeminiProvider(BaseAIProvider):
         try:
             prompt_parts = []
 
-            if image_path:
-                import os
-                if os.path.exists(image_path):
-                    try:
-                        uploaded_file = genai.upload_file(image_path)
+            if image_path and os.path.exists(image_path):
+                try:
+                    if self.sdk_type == 'new':
+                        uploaded_file = self.client.files.upload(path=image_path)
                         prompt_parts.append(uploaded_file)
-                    except Exception as e:
-                        print(f"Error uploading image to Gemini: {e}")
+                    else:
+                        uploaded_file = self.genai.upload_file(image_path)
+                        prompt_parts.append(uploaded_file)
+                except Exception as e:
+                    print(f"Error uploading image: {e}")
 
             if system_prompt:
                 full_prompt = f"{system_prompt}\n\nUser: {user_message}"
@@ -307,18 +396,15 @@ class GeminiProvider(BaseAIProvider):
 
             prompt_parts.append(full_prompt)
 
-            if conversation_history:
-                chat = self.model.start_chat(history=conversation_history)
-                response_stream = chat.send_message(prompt_parts, stream=True)
-            else:
-                response_stream = self.model.generate_content(prompt_parts, stream=True)
+            response_stream = self._generate_content(prompt_parts, stream=True)
 
             accumulated_text = ""
             for chunk in response_stream:
-                if chunk.text:
-                    accumulated_text += chunk.text
+                chunk_text = self._get_response_text(chunk)
+                if chunk_text:
+                    accumulated_text += chunk_text
                     yield {
-                        'text': chunk.text,
+                        'text': chunk_text,
                         'done': False,
                         'accumulated': accumulated_text,
                         'tokens_used': 0,
@@ -358,25 +444,27 @@ class GeminiProvider(BaseAIProvider):
             return
 
         try:
-            file = genai.get_file(name=file_uri.split('/')[-1])
+            file_name = file_uri.split('/')[-1] if '/' in file_uri else file_uri
+            
+            if self.sdk_type == 'new':
+                file = self.client.files.get(name=file_name)
+            else:
+                file = self.genai.get_file(file_name)
 
             if system_prompt:
                 full_prompt = f"{system_prompt}\n\nUser: {prompt}"
             else:
                 full_prompt = prompt
 
-            if conversation_history:
-                chat = self.model.start_chat(history=conversation_history)
-                response_stream = chat.send_message([file, full_prompt], stream=True)
-            else:
-                response_stream = self.model.generate_content([file, full_prompt], stream=True)
+            response_stream = self._generate_content([file, full_prompt], stream=True)
 
             accumulated_text = ""
             for chunk in response_stream:
-                if chunk.text:
-                    accumulated_text += chunk.text
+                chunk_text = self._get_response_text(chunk)
+                if chunk_text:
+                    accumulated_text += chunk_text
                     yield {
-                        'text': chunk.text,
+                        'text': chunk_text,
                         'done': False,
                         'accumulated': accumulated_text,
                         'tokens_used': 0,
@@ -395,7 +483,7 @@ class GeminiProvider(BaseAIProvider):
         except Exception as e:
             print(f"Gemini file streaming error: {e}")
             yield {
-                'text': f'Error accessing document or generating response: {str(e)}',
+                'text': f'Error: {str(e)}',
                 'done': True,
                 'tokens_used': 0,
                 'model': 'gemini-2.0-flash-exp',

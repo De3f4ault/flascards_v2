@@ -28,8 +28,14 @@ pydantic[email]==2.5.3
 # ============================================
 # AI & Document Processing
 # ============================================
-google-generativeai==0.3.2
-google-ai-generativelanguage==0.4.0
+# IMPORTANT: Choose ONE of the following options:
+
+# Option 1 (RECOMMENDED): New Google GenAI SDK
+google-genai>=1.0.0
+
+# Option 2: Old SDK (if you must use it, uncomment and remove Option 1)
+# google-generativeai>=0.8.0
+# google-ai-generativelanguage>=0.6.0
 
 # Document processing
 PyPDF2==3.0.1

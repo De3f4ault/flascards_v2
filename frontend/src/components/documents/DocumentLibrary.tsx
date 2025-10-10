@@ -1,402 +1,218 @@
+'use client';
+
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Grid3x3, List, Search, SortAsc, SortDesc, 
-  Filter, Upload, Loader2, AlertCircle, FileText,
-  MoreVertical, Trash2, RefreshCw, Eye, Sparkles
-} from 'lucide-react';
-import { useDocuments, useDeleteDocument, useRefreshDocumentCache } from '@/lib/hooks/useDocuments';
-import { useDocumentsStore } from '@/lib/stores/documents.store';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { 
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Badge } from '@/components/ui/badge';
+import { useDocuments, useDeleteDocument } from '@/lib/hooks/useDocuments';
 import type { Document } from '@/lib/types/document.types';
+import { useUIStore } from '@/lib/stores/ui.store';
 
 interface DocumentLibraryProps {
-  onDocumentClick?: (document: Document) => void;
-  onUploadClick?: () => void;
-  onGenerateClick?: (document: Document) => void;
+  onDocumentClick: (document: Document) => void;
+  onUploadClick: () => void;
+  onGenerateClick: (document: Document) => void;
 }
 
-export default function DocumentLibrary({ 
-  onDocumentClick, 
+export default function DocumentLibrary({
+  onDocumentClick,
   onUploadClick,
-  onGenerateClick 
+  onGenerateClick,
 }: DocumentLibraryProps) {
-  const [searchQuery, setSearchQuery] = useState('');
-  
-  const { 
-    currentFilter, 
-    setFilter, 
-    viewMode, 
-    setViewMode 
-  } = useDocumentsStore();
+  const [filters, setFilters] = useState({
+    sort_by: 'upload_date' as const,
+    order: 'desc' as const,
+    file_type: 'all' as const,
+  });
 
-  const { data, isLoading, isError, refetch } = useDocuments(currentFilter);
-  const { mutate: deleteDocument } = useDeleteDocument();
+  const { data, isLoading, error } = useDocuments(filters);
+  const deleteDocument = useDeleteDocument();
+  const toast = useUIStore((state) => state.toast);
 
-  // Filter documents by search query
-  const filteredDocuments = data?.documents?.filter((doc: Document) =>
-    doc.filename.toLowerCase().includes(searchQuery.toLowerCase())
-  ) || [];
+  const handleDelete = async (documentId: number, filename: string) => {
+    if (!confirm(`Delete "${filename}"?`)) return;
 
-  // Get status badge color
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'ready': return 'bg-green-100 text-green-800 border-green-200';
-      case 'processing': return 'bg-blue-100 text-blue-800 border-blue-200';
-      case 'error': return 'bg-red-100 text-red-800 border-red-200';
-      default: return 'bg-gray-100 text-gray-800 border-gray-200';
+    try {
+      await deleteDocument.mutateAsync(documentId);
+      toast.success('Document deleted successfully');
+    } catch (err) {
+      toast.error('Failed to delete document');
     }
   };
 
-  // Get file type icon color
-  const getFileTypeColor = (type: string) => {
-    switch (type) {
-      case 'pdf': return 'text-red-500';
-      case 'epub': return 'text-blue-500';
-      case 'txt': return 'text-gray-500';
-      case 'docx': return 'text-blue-600';
-      default: return 'text-gray-400';
-    }
-  };
+  // Helper to convert bytes to MB
+  const bytesToMB = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);
 
-  // Format date
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-    if (diffDays === 0) return 'Today';
-    if (diffDays === 1) return 'Yesterday';
-    if (diffDays < 7) return `${diffDays} days ago`;
-    return date.toLocaleDateString();
-  };
+  if (error) {
+    return (
+      <div className="p-4 bg-red-900/20 border border-red-800 rounded text-red-400">
+        Error loading documents: {error.message}
+      </div>
+    );
+  }
 
   return (
-    <div className="w-full">
+    <div className="space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-gray-900">Document Library</h2>
-          <p className="text-gray-600 mt-1">
-            {data?.documents?.length || 0} document{(data?.documents?.length || 0) !== 1 ? 's' : ''}
-          </p>
+          <h2 className="text-2xl font-bold text-white">Documents</h2>
+          <p className="text-slate-400">Upload and manage your documents</p>
         </div>
-
-        <Button 
+        <button
           onClick={onUploadClick}
-          className="bg-gradient-to-r from-primary to-purple-600 hover:opacity-90"
+          className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
         >
-          <Upload className="w-5 h-5 mr-2" />
           Upload Document
-        </Button>
+        </button>
       </div>
 
-      {/* Filters & Search */}
-      <div className="flex flex-col md:flex-row gap-4 mb-6">
-        {/* Search */}
-        <div className="flex-1 relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-          <Input
-            type="text"
-            placeholder="Search documents..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-10"
-          />
-        </div>
-
-        {/* File Type Filter */}
-        <Select
-          value={currentFilter.file_type}
-          onValueChange={(value: any) => setFilter({ file_type: value })}
+      {/* Filters */}
+      <div className="flex gap-4">
+        <select
+          value={filters.file_type}
+          onChange={(e) => setFilters({ ...filters, file_type: e.target.value as any })}
+          className="px-3 py-2 bg-slate-800 border border-slate-700 rounded text-white"
         >
-          <SelectTrigger className="w-[150px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Types</SelectItem>
-            <SelectItem value="pdf">PDF</SelectItem>
-            <SelectItem value="epub">EPUB</SelectItem>
-            <SelectItem value="txt">TXT</SelectItem>
-            <SelectItem value="docx">DOCX</SelectItem>
-          </SelectContent>
-        </Select>
+          <option value="all">All Types</option>
+          <option value="pdf">PDF</option>
+          <option value="epub">EPUB</option>
+          <option value="txt">Text</option>
+          <option value="docx">Word</option>
+        </select>
 
-        {/* Sort By */}
-        <Select
-          value={currentFilter.sort_by}
-          onValueChange={(value: any) => setFilter({ sort_by: value })}
+        <select
+          value={filters.sort_by}
+          onChange={(e) => setFilters({ ...filters, sort_by: e.target.value as any })}
+          className="px-3 py-2 bg-slate-800 border border-slate-700 rounded text-white"
         >
-          <SelectTrigger className="w-[150px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="upload_date">Upload Date</SelectItem>
-            <SelectItem value="filename">Name</SelectItem>
-            <SelectItem value="file_size">File Size</SelectItem>
-          </SelectContent>
-        </Select>
+          <option value="upload_date">Upload Date</option>
+          <option value="filename">Name</option>
+          <option value="file_size">Size</option>
+        </select>
 
-        {/* Sort Order */}
-        <Button
-          variant="outline"
-          size="icon"
-          onClick={() => setFilter({ 
-            order: currentFilter.order === 'asc' ? 'desc' : 'asc' 
-          })}
+        <select
+          value={filters.order}
+          onChange={(e) => setFilters({ ...filters, order: e.target.value as any })}
+          className="px-3 py-2 bg-slate-800 border border-slate-700 rounded text-white"
         >
-          {currentFilter.order === 'asc' ? (
-            <SortAsc className="w-5 h-5" />
-          ) : (
-            <SortDesc className="w-5 h-5" />
-          )}
-        </Button>
-
-        {/* View Mode Toggle */}
-        <div className="flex gap-2 border border-gray-200 rounded-lg p-1">
-          <Button
-            variant={viewMode === 'grid' ? 'default' : 'ghost'}
-            size="sm"
-            onClick={() => setViewMode('grid')}
-          >
-            <Grid3x3 className="w-4 h-4" />
-          </Button>
-          <Button
-            variant={viewMode === 'list' ? 'default' : 'ghost'}
-            size="sm"
-            onClick={() => setViewMode('list')}
-          >
-            <List className="w-4 h-4" />
-          </Button>
-        </div>
+          <option value="desc">Newest First</option>
+          <option value="asc">Oldest First</option>
+        </select>
       </div>
 
       {/* Storage Stats */}
       {data?.storage_stats && (
-        <div className="bg-gradient-to-r from-purple-50 to-blue-50 border border-purple-200 rounded-lg p-4 mb-6">
-          <div className="flex items-center justify-between">
+        <div className="p-4 bg-slate-800 border border-slate-700 rounded">
+          <div className="flex items-center justify-between mb-2">
             <div>
-              <p className="text-sm text-gray-600">Storage Used</p>
-              <p className="text-2xl font-bold text-gray-900">
-                {data.storage_stats.total_size_mb.toFixed(1)} MB
-              </p>
+              <div className="text-sm font-medium text-white">
+                {bytesToMB(data.storage_stats.used_bytes || 0)} MB
+              </div>
+              <div className="text-xs text-slate-400">
+                of {bytesToMB(data.storage_stats.max_bytes || 0)} MB capacity
+              </div>
             </div>
             <div className="text-right">
-              <p className="text-sm text-gray-600">Available</p>
-              <p className="text-lg font-semibold text-gray-700">
-                {(data.storage_stats.storage_limit_mb - data.storage_stats.total_size_mb).toFixed(1)} MB
-              </p>
+              <div className="text-sm font-medium text-blue-400">
+                {(data.storage_stats.used_percentage || 0).toFixed(1)}%
+              </div>
+              <div className="text-xs text-slate-400">utilized</div>
             </div>
           </div>
-          <div className="mt-3 bg-white rounded-full h-2 overflow-hidden">
-            <motion.div
-              initial={{ width: 0 }}
-              animate={{ width: `${data.storage_stats.storage_used_percent}%` }}
-              transition={{ duration: 0.5 }}
-              className="h-full bg-gradient-to-r from-purple-500 to-blue-500"
+          <div className="h-2 bg-slate-700 rounded-full overflow-hidden">
+            <div
+              className={`h-full transition-all duration-300 ${
+                (data.storage_stats.used_percentage || 0) > 90
+                  ? 'bg-red-500'
+                  : (data.storage_stats.used_percentage || 0) > 75
+                  ? 'bg-yellow-500'
+                  : 'bg-blue-500'
+              }`}
+              style={{ width: `${data.storage_stats.used_percentage || 0}%` }}
             />
           </div>
         </div>
       )}
 
-      {/* Loading State */}
-      {isLoading && (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="w-10 h-10 text-primary animate-spin" />
+      {/* Documents List */}
+      {isLoading ? (
+        <div className="text-center py-8 text-slate-400">Loading documents...</div>
+      ) : data?.documents && data.documents.length > 0 ? (
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {data.documents.map((doc) => (
+            <div
+              key={doc.id}
+              className="p-4 bg-slate-800 border border-slate-700 rounded hover:border-slate-600"
+            >
+              <div className="flex items-start justify-between mb-2">
+                <div className="flex-1 min-w-0 pr-2">
+                  {/* FIXED: Added truncate and title tooltip for long names */}
+                  <h3 
+                    className="font-medium text-white truncate" 
+                    title={doc.filename}
+                  >
+                    {doc.filename}
+                  </h3>
+                  <p className="text-sm text-slate-400">
+                    {doc.file_type.toUpperCase()} • {doc.file_size_formatted}
+                  </p>
+                </div>
+                <span
+                  className={`flex-shrink-0 text-xs px-2 py-1 rounded ${
+                    doc.processing_status === 'ready'
+                      ? 'bg-green-900/30 text-green-400'
+                      : doc.processing_status === 'error'
+                      ? 'bg-red-900/30 text-red-400'
+                      : 'bg-yellow-900/30 text-yellow-400'
+                  }`}
+                >
+                  {doc.processing_status}
+                </span>
+              </div>
+
+              {doc.error_message && (
+                <p className="text-xs text-red-400 mb-2 line-clamp-2" title={doc.error_message}>
+                  {doc.error_message}
+                </p>
+              )}
+
+              <div className="text-xs text-slate-400 mb-3">
+                {doc.questions_count || 0} questions generated
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  onClick={() => onDocumentClick(doc)}
+                  className="flex-1 px-3 py-1.5 bg-slate-700 text-white text-sm rounded hover:bg-slate-600"
+                >
+                  View
+                </button>
+                <button
+                  onClick={() => onGenerateClick(doc)}
+                  disabled={doc.processing_status !== 'ready'}
+                  className="flex-1 px-3 py-1.5 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Generate
+                </button>
+                <button
+                  onClick={() => handleDelete(doc.id, doc.filename)}
+                  className="px-3 py-1.5 bg-red-900/30 text-red-400 text-sm rounded hover:bg-red-900/50"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
-      )}
-
-      {/* Error State */}
-      {isError && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-6 text-center">
-          <AlertCircle className="w-12 h-12 text-red-600 mx-auto mb-4" />
-          <h3 className="text-lg font-semibold text-red-900 mb-2">Failed to Load Documents</h3>
-          <p className="text-red-700 mb-4">There was an error loading your documents.</p>
-          <Button onClick={() => refetch()} variant="outline">
-            <RefreshCw className="w-4 h-4 mr-2" />
-            Try Again
-          </Button>
+      ) : (
+        <div className="text-center py-12 bg-slate-800 border border-slate-700 rounded">
+          <p className="text-slate-400 mb-4">No documents yet</p>
+          <button
+            onClick={onUploadClick}
+            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+          >
+            Upload Your First Document
+          </button>
         </div>
-      )}
-
-      {/* Empty State */}
-      {!isLoading && !isError && filteredDocuments.length === 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-center py-20"
-        >
-          <FileText className="w-20 h-20 text-gray-300 mx-auto mb-6" />
-          <h3 className="text-xl font-semibold text-gray-900 mb-2">
-            {searchQuery ? 'No documents found' : 'No documents yet'}
-          </h3>
-          <p className="text-gray-600 mb-6">
-            {searchQuery 
-              ? 'Try adjusting your search or filters' 
-              : 'Upload your first document to get started'
-            }
-          </p>
-          {!searchQuery && (
-            <Button onClick={onUploadClick}>
-              <Upload className="w-5 h-5 mr-2" />
-              Upload Document
-            </Button>
-          )}
-        </motion.div>
-      )}
-
-      {/* Document Grid/List */}
-      {!isLoading && !isError && filteredDocuments.length > 0 && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className={
-            viewMode === 'grid'
-              ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'
-              : 'space-y-4'
-          }
-        >
-          <AnimatePresence>
-            {filteredDocuments.map((doc: Document, index: number) => (
-              <DocumentCard
-                key={doc.id}
-                document={doc}
-                index={index}
-                viewMode={viewMode}
-                onClick={() => onDocumentClick?.(doc)}
-                onDelete={() => deleteDocument(doc.id)}
-                onGenerate={() => onGenerateClick?.(doc)}
-                getStatusColor={getStatusColor}
-                getFileTypeColor={getFileTypeColor}
-                formatDate={formatDate}
-              />
-            ))}
-          </AnimatePresence>
-        </motion.div>
       )}
     </div>
-  );
-}
-
-// Document Card Component
-function DocumentCard({ 
-  document, 
-  index, 
-  viewMode, 
-  onClick, 
-  onDelete, 
-  onGenerate,
-  getStatusColor,
-  getFileTypeColor,
-  formatDate
-}: any) {
-  const { mutate: refreshCache, isPending: isRefreshing } = useRefreshDocumentCache(document.id);
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.9 }}
-      transition={{ delay: index * 0.05 }}
-      className={`
-        bg-white border border-gray-200 rounded-xl shadow-sm
-        hover:shadow-md transition-all cursor-pointer group
-        ${viewMode === 'list' ? 'p-4' : 'p-6'}
-      `}
-      onClick={onClick}
-    >
-      <div className={`flex ${viewMode === 'list' ? 'flex-row items-center gap-4' : 'flex-col'}`}>
-        {/* Icon */}
-        <div className={`
-          flex-shrink-0 flex items-center justify-center rounded-lg
-          ${viewMode === 'list' ? 'w-12 h-12' : 'w-16 h-16 mb-4'}
-          bg-gray-50 group-hover:bg-gray-100 transition-colors
-        `}>
-          <FileText className={`${viewMode === 'list' ? 'w-6 h-6' : 'w-8 h-8'} ${getFileTypeColor(document.file_type)}`} />
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <h3 className="font-semibold text-gray-900 truncate group-hover:text-primary transition-colors">
-              {document.filename}
-            </h3>
-            
-            {/* Actions Menu */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
-                <Button variant="ghost" size="sm">
-                  <MoreVertical className="w-4 h-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onClick(); }}>
-                  <Eye className="w-4 h-4 mr-2" />
-                  View Document
-                </DropdownMenuItem>
-                {document.processing_status === 'ready' && (
-                  <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onGenerate(); }}>
-                    <Sparkles className="w-4 h-4 mr-2" />
-                    Generate Questions
-                  </DropdownMenuItem>
-                )}
-                {document.gemini_cache_expired && (
-                  <DropdownMenuItem 
-                    onClick={(e) => { e.stopPropagation(); refreshCache(); }}
-                    disabled={isRefreshing}
-                  >
-                    <RefreshCw className={`w-4 h-4 mr-2 ${isRefreshing ? 'animate-spin' : ''}`} />
-                    Refresh Cache
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem 
-                  onClick={(e) => { e.stopPropagation(); onDelete(); }}
-                  className="text-red-600"
-                >
-                  <Trash2 className="w-4 h-4 mr-2" />
-                  Delete
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-
-          <div className="flex items-center gap-2 mt-2 flex-wrap">
-            <Badge variant="outline" className={getStatusColor(document.processing_status)}>
-              {document.processing_status}
-            </Badge>
-            <span className="text-xs text-gray-500 uppercase">{document.file_type}</span>
-            <span className="text-xs text-gray-400">•</span>
-            <span className="text-xs text-gray-500">{document.file_size_formatted}</span>
-          </div>
-
-          <p className="text-sm text-gray-600 mt-2">
-            {formatDate(document.upload_date)}
-          </p>
-
-          {document.questions_count > 0 && (
-            <div className="mt-3 flex items-center gap-2 text-sm text-purple-600">
-              <Sparkles className="w-4 h-4" />
-              {document.questions_count} question{document.questions_count !== 1 ? 's' : ''} generated
-            </div>
-          )}
-        </div>
-      </div>
-    </motion.div>
   );
 }

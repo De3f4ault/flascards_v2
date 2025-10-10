@@ -217,10 +217,9 @@ def refresh_document_cache(current_user, document_id):
         success = gemini_service.refresh_expired_file(document)
 
         if success:
+            # FIX: Return the full document object so the frontend can update its list/view state
             return success_response(
-                data={
-                    'expires_at': document.gemini_expires_at.isoformat() if document.gemini_expires_at else None
-                },
+                data={'document': document.to_dict()},
                 message='Cache refreshed successfully'
             )
         else:
@@ -250,12 +249,16 @@ def get_document_status(current_user, document_id):
     if not document:
         return error_response('document_not_found', 'Document not found', 404)
 
+    # FIX: Wrap the status data in a dictionary, assuming success_response 
+    # either uses the whole data dict, or expects a single wrapper key.
     return success_response(
         data={
-            'status': document.processing_status,
-            'error': document.error_message,
-            'gemini_ready': document.gemini_file_uri is not None,
-            'cache_expired': document.is_gemini_cache_expired()
+            'status_info': {
+                'status': document.processing_status,
+                'error': document.error_message,
+                'gemini_ready': document.gemini_file_uri is not None,
+                'cache_expired': document.is_gemini_cache_expired()
+            }
         }
     )
 
@@ -447,3 +450,56 @@ def get_storage_stats(current_user):
     stats = DocumentService.get_user_storage_usage(current_user.id)
 
     return success_response(data={'storage': stats})
+
+
+# Add this to the END of your backend/app/api/v1/documents.py file
+
+@api_v1_bp.route('/documents/debug/sdk-info', methods=['GET'])
+@jwt_required_with_user
+def get_sdk_info(current_user):
+    """Debug endpoint to check SDK versions"""
+    import sys
+    
+    info = {
+        'python_version': sys.version,
+        'python_executable': sys.executable,
+    }
+    
+    # Check old SDK
+    try:
+        import google.generativeai as genai
+        info['old_sdk'] = {
+            'installed': True,
+            'version': genai.__version__,
+            'has_upload_file': hasattr(genai, 'upload_file'),
+            'location': genai.__file__
+        }
+    except ImportError as e:
+        info['old_sdk'] = {'installed': False, 'error': str(e)}
+    except Exception as e:
+        info['old_sdk'] = {'installed': False, 'error': str(e)}
+    
+    # Check new SDK
+    try:
+        from google import genai as new_genai
+        info['new_sdk'] = {
+            'installed': True,
+            'has_client': hasattr(new_genai, 'Client')
+        }
+    except ImportError:
+        info['new_sdk'] = {'installed': False}
+    except Exception as e:
+        info['new_sdk'] = {'installed': False, 'error': str(e)}
+    
+    # Check GeminiFileService
+    try:
+        from app.services.gemini_file_service import GeminiFileService
+        service = GeminiFileService()
+        info['gemini_service'] = {
+            'sdk_type': service.sdk_type,
+            'initialized': True
+        }
+    except Exception as e:
+        info['gemini_service'] = {'initialized': False, 'error': str(e)}
+    
+    return success_response(data=info)

@@ -17,28 +17,89 @@ from app.services.gemini_file_service import GeminiFileService
 class DocumentService:
     """Service for managing document uploads and processing"""
 
-    @staticmethod
-    def allowed_file(filename):
-        """Check if file extension is allowed"""
-        if '.' not in filename:
-            return False
-        ext = filename.rsplit('.', 1)[1].lower()
-        allowed_extensions = current_app.config.get('ALLOWED_DOCUMENT_EXTENSIONS', {'pdf', 'txt', 'epub', 'docx'})
-        return ext in allowed_extensions
+    # Comprehensive MIME type mapping
+    MIME_TYPE_MAP = {
+        'application/pdf': 'pdf',
+        'text/plain': 'txt',
+        'application/epub+zip': 'epub',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+        'application/msword': 'doc',  # Older Word format
+        # Fallback for missing MIME types
+        'application/octet-stream': None,  # Will check extension
+    }
 
     @staticmethod
-    def get_file_extension(filename):
-        """Extract file extension"""
+    def allowed_file(filename, mime_type=None):
+        """
+        Check if file is allowed based on extension and/or MIME type
+        
+        Args:
+            filename: Original filename
+            mime_type: Optional MIME type from request
+            
+        Returns:
+            bool: True if file is allowed
+        """
+        allowed_extensions = current_app.config.get('ALLOWED_DOCUMENT_EXTENSIONS', {'pdf', 'txt', 'epub', 'docx'})
+        
+        # Check extension
+        if '.' in filename:
+            ext = filename.rsplit('.', 1)[1].lower()
+            if ext in allowed_extensions:
+                return True
+        
+        # Check MIME type if provided
+        if mime_type and mime_type in DocumentService.MIME_TYPE_MAP:
+            detected_ext = DocumentService.MIME_TYPE_MAP[mime_type]
+            if detected_ext and detected_ext in allowed_extensions:
+                return True
+        
+        return False
+
+    @staticmethod
+    def get_file_extension(filename, mime_type=None):
+        """
+        Extract file extension, with fallback to MIME type detection
+        
+        Args:
+            filename: Original filename
+            mime_type: Optional MIME type
+            
+        Returns:
+            str: File extension or None
+        """
+        # Try to get from filename first
+        if '.' in filename:
+            ext = filename.rsplit('.', 1)[1].lower()
+            allowed_extensions = current_app.config.get('ALLOWED_DOCUMENT_EXTENSIONS', {'pdf', 'txt', 'epub', 'docx'})
+            if ext in allowed_extensions:
+                return ext
+        
+        # Fallback to MIME type
+        if mime_type and mime_type in DocumentService.MIME_TYPE_MAP:
+            return DocumentService.MIME_TYPE_MAP[mime_type]
+        
+        # Last resort: try to extract any extension
         if '.' in filename:
             return filename.rsplit('.', 1)[1].lower()
+        
         return None
 
     @staticmethod
-    def generate_unique_filename(original_filename):
-        """Generate unique filename while preserving extension"""
-        ext = DocumentService.get_file_extension(original_filename)
+    def generate_unique_filename(original_filename, file_extension=None):
+        """
+        Generate unique filename while preserving extension
+        
+        Args:
+            original_filename: Original filename
+            file_extension: Optional override extension
+            
+        Returns:
+            str: Unique filename with extension
+        """
+        ext = file_extension or DocumentService.get_file_extension(original_filename)
         if not ext:
-            raise ValueError("File has no extension")
+            raise ValueError("Could not determine file extension")
         unique_id = str(uuid.uuid4())
         return f"{unique_id}.{ext}"
 
@@ -71,7 +132,10 @@ class DocumentService:
                 raise ValueError("No file provided")
 
             filename = original_filename or file.filename
-            if not DocumentService.allowed_file(filename):
+            mime_type = getattr(file, 'content_type', None)
+            
+            # More lenient validation
+            if not DocumentService.allowed_file(filename, mime_type):
                 allowed_extensions = current_app.config.get('ALLOWED_DOCUMENT_EXTENSIONS', {'pdf', 'txt', 'epub', 'docx'})
                 allowed = ', '.join(sorted(allowed_extensions))
                 raise ValueError(f"File type not allowed. Allowed types: {allowed}")
@@ -81,20 +145,25 @@ class DocumentService:
             file_size = file.tell()
             file.seek(0)
 
-            if file_size > Config.MAX_CONTENT_LENGTH:
-                max_mb = Config.MAX_CONTENT_LENGTH / (1024 * 1024)
-                raise ValueError(f"File too large. Maximum size: {max_mb}MB")
+            # More lenient size check (allow up to 100MB)
+            max_size = max(Config.MAX_CONTENT_LENGTH, 100 * 1024 * 1024)
+            if file_size > max_size:
+                max_mb = max_size / (1024 * 1024)
+                raise ValueError(f"File too large. Maximum size: {max_mb:.0f}MB")
 
             # Generate unique filename and save locally
-            unique_filename = DocumentService.generate_unique_filename(filename)
+            file_type = DocumentService.get_file_extension(filename, mime_type)
+            unique_filename = DocumentService.generate_unique_filename(filename, file_type)
             user_dir = DocumentService.ensure_upload_directory(user_id)
             file_path = os.path.join(user_dir, unique_filename)
 
             file.save(file_path)
             print(f"✓ File saved locally: {file_path}")
+            print(f"  Original: {filename}")
+            print(f"  Type: {file_type}")
+            print(f"  Size: {file_size / 1024 / 1024:.2f} MB")
 
             # Create database record (initially pending)
-            file_type = DocumentService.get_file_extension(filename)
             relative_path = os.path.join(str(user_id), unique_filename)
 
             document = Document(
@@ -301,18 +370,13 @@ class DocumentService:
         total_bytes = sum(doc.file_size for doc in documents)
         total_count = len(documents)
 
-        # Format size
-        size = total_bytes
-        for unit in ['B', 'KB', 'MB', 'GB']:
-            if size < 1024.0:
-                formatted_size = f"{size:.1f} {unit}"
-                break
-            size /= 1024.0
-        else:
-            formatted_size = f"{size:.1f} TB"
+        # Calculate max storage (default 1GB)
+        max_bytes = 1024 * 1024 * 1024  # 1GB
+        used_percentage = (total_bytes / max_bytes * 100) if max_bytes > 0 else 0
 
         return {
             'total_documents': total_count,
-            'total_bytes': total_bytes,
-            'total_formatted': formatted_size
+            'used_bytes': total_bytes,
+            'max_bytes': max_bytes,
+            'used_percentage': round(used_percentage, 2)
         }
