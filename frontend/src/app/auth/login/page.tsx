@@ -4,40 +4,40 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuthStore } from '@/lib/stores/auth.store';
-import { useUIStore } from '@/lib/stores/ui.store';
 import { getErrorMessage } from '@/lib/api/client';
 
 export default function LoginPage() {
-  const [formData, setFormData] = useState({
-    email: '',
-    password: '',
-  });
-  const [isLoading, setIsLoading] = useState(false);
-
   const router = useRouter();
   const login = useAuthStore((state) => state.login);
-  const toast = useUIStore((state) => state.toast);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-  };
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async () => {
+    if (!email || !password) {
+      setError('Please fill in all fields');
+      return;
+    }
 
+    setError('');
     setIsLoading(true);
+
     try {
-      await login(formData.email, formData.password);
-      toast.success('Login successful!');
-      
-      setTimeout(() => {
-        router.push('/dashboard');
-      }, 100);
-    } catch (error) {
-      const message = getErrorMessage(error);
-      toast.error(message);
+      await login(email, password);
+      router.push('/dashboard');
+    } catch (err) {
+      const message = getErrorMessage(err);
+      setError(message);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      handleSubmit();
     }
   };
 
@@ -52,6 +52,13 @@ export default function LoginPage() {
 
         {/* Form Card */}
         <div className="bg-slate-800 border border-slate-700 rounded-lg p-8">
+          {/* Error Message */}
+          {error && (
+            <div className="mb-4 p-3 bg-red-900/20 border border-red-800 rounded text-red-400 text-sm">
+              {error}
+            </div>
+          )}
+
           <div className="space-y-4">
             {/* Email */}
             <div>
@@ -60,11 +67,11 @@ export default function LoginPage() {
               </label>
               <input
                 type="email"
-                name="email"
-                value={formData.email}
-                onChange={handleChange}
-                required
-                className="w-full px-4 py-2 bg-slate-900 border border-slate-600 rounded text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-600"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                onKeyPress={handleKeyPress}
+                disabled={isLoading}
+                className="w-full px-4 py-2 bg-slate-900 border border-slate-600 rounded text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-600 disabled:opacity-50"
                 placeholder="you@example.com"
               />
             </div>
@@ -76,11 +83,11 @@ export default function LoginPage() {
               </label>
               <input
                 type="password"
-                name="password"
-                value={formData.password}
-                onChange={handleChange}
-                required
-                className="w-full px-4 py-2 bg-slate-900 border border-slate-600 rounded text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-600"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onKeyPress={handleKeyPress}
+                disabled={isLoading}
+                className="w-full px-4 py-2 bg-slate-900 border border-slate-600 rounded text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-600 disabled:opacity-50"
                 placeholder="••••••••"
               />
             </div>
@@ -89,7 +96,7 @@ export default function LoginPage() {
             <button
               onClick={handleSubmit}
               disabled={isLoading}
-              className="w-full px-4 py-2 bg-blue-600 text-white font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="w-full px-4 py-3 bg-blue-600 text-white font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {isLoading ? 'Signing in...' : 'Sign In'}
             </button>
@@ -103,6 +110,11 @@ export default function LoginPage() {
             </Link>
           </p>
         </div>
+
+        {/* Footer Note */}
+        <p className="mt-4 text-center text-xs text-slate-500">
+          Press Enter to sign in
+        </p>
       </div>
     </div>
   );
